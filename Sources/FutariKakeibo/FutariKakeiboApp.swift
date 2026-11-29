@@ -95,131 +95,137 @@ private struct Home: View {
                             settlementHeader(month: month, currentMonth: currentMonth, snapshot: snapshot)
                         }
                     }
-                    if let issue = ledger.inviteIssue {
-                        InviteRecovery(issue: issue)
-                        if ledger.canRetryInvite {
-                            Button("招待をもう一度開く") { Task { await ledger.retryInvite() } }
-                                .frame(minHeight: 44)
-                                .disabled(ledger.shareBusy)
+                    if ledger.inviteIssue != nil || ledger.notice != nil || ledger.partnerNotice != nil {
+                        Section {
+                            if let issue = ledger.inviteIssue {
+                                InviteRecovery(issue: issue)
+                                if ledger.canRetryInvite {
+                                    Button("招待をもう一度開く") { Task { await ledger.retryInvite() } }
+                                        .frame(minHeight: 44)
+                                        .disabled(ledger.shareBusy)
+                                }
+                            }
+                            if let notice = ledger.notice {
+                                Text(notice).font(.footnote).foregroundStyle(.secondary)
+                                if ledger.canRetry {
+                                    Button("再試行") { Task { await ledger.retry() } }
+                                        .disabled(ledger.shareBusy)
+                                }
+                            }
+                            if let partnerNotice = ledger.partnerNotice {
+                                Text(partnerNotice).font(.footnote).foregroundStyle(.secondary)
+                            }
                         }
-                    }
-                    if let notice = ledger.notice {
-                        Text(notice).font(.footnote).foregroundStyle(.secondary)
-                        if ledger.canRetry {
-                            Button("再試行") { Task { await ledger.retry() } }
-                                .disabled(ledger.shareBusy)
-                        }
-                    }
-                    if let partnerNotice = ledger.partnerNotice {
-                        Text(partnerNotice).font(.footnote).foregroundStyle(.secondary)
                     }
                     if let snapshot = ledger.snapshot, !snapshot.expenses.isEmpty {
                         let previous = month.advanced(by: -1)
                         if month == currentMonth, snapshot.settlementDates[previous] == nil,
                            snapshot.expenses.contains(where: { previous.dates.contains($0.date) }) {
-                            NavigationLink {
-                                MonthDetail(month: previous, ledger: ledger, book: snapshot.book)
-                            } label: {
-                                Text("先月の精算を確認").frame(minHeight: 44)
+                            Section {
+                                NavigationLink {
+                                    MonthDetail(month: previous, ledger: ledger, book: snapshot.book)
+                                } label: {
+                                    Text("先月の精算を確認").frame(minHeight: 44)
+                                }
                             }
                         }
                     }
                     if let snapshot = ledger.snapshot,
                        !snapshot.expenses.isEmpty || snapshot.settlementDates[month] != nil {
-                        RecordExpenseButton(canRecord: ledger.canStartRecording, record: startExpense)
-                            .accessibilityIdentifier("home-entry")
+                        Section {
+                            RecordExpenseButton(canRecord: ledger.canStartRecording, record: startExpense)
+                                .accessibilityIdentifier("home-entry")
+                                .listRowInsets(EdgeInsets())
+                                .listRowSeparator(.hidden)
+                        } footer: {
+                            if !snapshot.expenses.isEmpty, snapshot.book.isGuest,
+                               let member = snapshot.member, ledger.canStartRecording,
+                               !snapshot.expenses.contains(where: { $0.payer == member }) {
+                                Text("自分の支払いを記録すると、ふたりの家計簿に反映されます")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
                     }
-                    if let snapshot = ledger.snapshot, !snapshot.expenses.isEmpty, snapshot.book.isGuest,
-                       let member = snapshot.member, ledger.canStartRecording,
-                       !snapshot.expenses.contains(where: { $0.payer == member }) {
-                        Text("自分の支払いを記録すると、ふたりの家計簿に反映されます")
-                            .font(.footnote).foregroundStyle(.secondary)
+                    if let snapshot = ledger.snapshot {
+                        let recent = recentExpenses(in: month, snapshot: snapshot)
+                        if !recent.isEmpty {
+                            Section {
+                                ForEach(Array(recent.enumerated()), id: \.element.id) { index, expense in
+                                    NavigationLink {
+                                        ExpenseDetail(ledger: ledger, book: snapshot.book, expenseID: expense.id)
+                                    } label: {
+                                        RecentExpenseRow(expense: expense, snapshot: snapshot)
+                                    }
+                                    .accessibilityIdentifier("home-recent-\(index)")
+                                }
+                                NavigationLink {
+                                    MonthDetail(month: month, ledger: ledger, book: snapshot.book)
+                                } label: {
+                                    Text(month == currentMonth ? "今月の明細をすべて見る" : "この月の明細をすべて見る")
+                                        .font(.subheadline)
+                                        .foregroundStyle(Color.accentColor)
+                                        .frame(minHeight: 44)
+                                }
+                            } header: {
+                                Text("最近の支出")
+                            }
+                        }
                     }
                     if let snapshot = ledger.snapshot, !snapshot.expenses.isEmpty,
                        !snapshot.book.isGuest, ledger.canShare, !ledger.isBookShared, ledger.partnerNotice == nil {
-                        NavigationLink {
-                            InvitePartner(ledger: ledger, book: snapshot.book)
-                        } label: {
-                            Text("パートナーを招待").frame(minHeight: 44)
-                        }
-                    }
-                    if let snapshot = ledger.snapshot,
-                       let expense = recentExpense(in: month, snapshot: snapshot) {
-                        NavigationLink {
-                            ExpenseDetail(ledger: ledger, book: snapshot.book, expenseID: expense.id)
-                        } label: {
-                            let layout = typeSize.isAccessibilitySize
-                                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-                                : AnyLayout(HStackLayout(spacing: 12))
-                            layout {
-                                HStack(alignment: .top, spacing: 8) {
-                                    Image(systemName: expense.category.systemImage)
-                                        .foregroundStyle(Color.accentColor)
-                                        .frame(width: 24)
-                                        .accessibilityHidden(true)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(expense.label ?? snapshot.title(for: expense.category))
-                                        Text("\(snapshot.title(for: expense.category)) · \(expense.date.formatted(japaneseDate.month().day())) · \(expense.payerCaption(names: snapshot.names))")
-                                            .font(.footnote)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
-                                if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
-                                Text(expense.amount.yen).font(.headline).monospacedDigit()
+                        Section {
+                            NavigationLink {
+                                InvitePartner(ledger: ledger, book: snapshot.book)
+                            } label: {
+                                Text("パートナーを招待").frame(minHeight: 44)
                             }
-                            .frame(minHeight: 44)
-                            .accessibilityElement(children: .combine)
-                        }
-                        NavigationLink {
-                            MonthDetail(month: month, ledger: ledger, book: snapshot.book)
-                        } label: {
-                            Text(month == currentMonth ? "今月の明細をすべて見る" : "この月の明細をすべて見る")
-                                .font(.subheadline)
-                                .foregroundStyle(Color.accentColor)
-                                .frame(minHeight: 44)
                         }
                     }
                     if let snapshot = ledger.snapshot, ledger.plan.allowsProFeatures {
                         let budgetTitle = month == currentMonth ? "今月の予算" : "この月の予算"
                         let limits = snapshot.budgets[month]?.filter({ snapshot.categories.contains($0.key) }) ?? [:]
-                        if !limits.isEmpty,
-                           let totals = try? Ledger.totals(for: snapshot.expenses, in: month),
-                           let progress = try? Ledger.budgetTotal(limits: limits, totals: totals) {
-                            NavigationLink {
-                                BudgetSettings(ledger: ledger, book: snapshot.book, month: month)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    YenRow(
-                                        title: budgetTitle,
-                                        value: progress.overspend > 0 ? "超過 \(progress.overspend.yen)" : "残り \(progress.remaining.yen)"
-                                    )
-                                    .foregroundStyle(budgetTone(overspend: progress.overspend > 0, colorScheme: colorScheme))
-                                    HomeBudgetSummary(progress: progress, colorScheme: colorScheme)
+                        Section {
+                            if !limits.isEmpty,
+                               let totals = try? Ledger.totals(for: snapshot.expenses, in: month),
+                               let progress = try? Ledger.budgetTotal(limits: limits, totals: totals) {
+                                NavigationLink {
+                                    BudgetSettings(ledger: ledger, book: snapshot.book, month: month)
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        YenRow(
+                                            title: budgetTitle,
+                                            value: progress.overspend > 0 ? "超過 \(progress.overspend.yen)" : "残り \(progress.remaining.yen)"
+                                        )
+                                        .foregroundStyle(budgetTone(overspend: progress.overspend > 0, colorScheme: colorScheme))
+                                        HomeBudgetSummary(progress: progress, colorScheme: colorScheme)
+                                    }
+                                    .frame(minHeight: 44)
                                 }
-                                .frame(minHeight: 44)
-                            }
-                        } else {
-                            NavigationLink {
-                                BudgetSettings(ledger: ledger, book: snapshot.book, month: month)
-                            } label: {
-                                if limits.isEmpty && snapshot.expenses.isEmpty {
-                                    Text("費目別予算を設定").frame(minHeight: 44)
-                                } else if limits.isEmpty {
-                                    YenRow(title: budgetTitle, value: "設定する")
-                                        .frame(minHeight: 44)
-                                } else {
-                                    Text("予算の合計を表示できません").frame(minHeight: 44)
+                            } else {
+                                NavigationLink {
+                                    BudgetSettings(ledger: ledger, book: snapshot.book, month: month)
+                                } label: {
+                                    if limits.isEmpty && snapshot.expenses.isEmpty {
+                                        Text("費目別予算を設定").frame(minHeight: 44)
+                                    } else if limits.isEmpty {
+                                        YenRow(title: budgetTitle, value: "設定する")
+                                            .frame(minHeight: 44)
+                                    } else {
+                                        Text("予算の合計を表示できません").frame(minHeight: 44)
+                                    }
                                 }
                             }
                         }
                     }
                     if let snapshot = ledger.snapshot, !snapshot.expenses.isEmpty {
                         if !ledger.plan.allowsProFeatures {
-                            ProLock("費目別予算", ledger: ledger)
+                            Section { ProLock("費目別予算", ledger: ledger) }
                         }
                         HomeSpending(month: month, snapshot: snapshot)
                     }
                 }
+                .listStyle(.insetGrouped)
+                .listSectionSpacing(.compact)
                 .onChange(of: currentMonth) { _, _ in ledger.refresh() }
             }
             .navigationTitle(ledger.snapshot.map { ledger.title(for: $0.book) } ?? "ふたりの家計簿")
@@ -260,15 +266,20 @@ private struct Home: View {
         catch { entryUnavailable = true }
     }
 
-    private func recentExpense(in month: Month, snapshot: LedgerSnapshot) -> Expense? {
+    /// The three latest expenses of the month, newest first (the ledger keeps expenses sorted by date).
+    private func recentExpenses(in month: Month, snapshot: LedgerSnapshot) -> [Expense] {
         let records = snapshot.expenses.filter { month.dates.contains($0.date) }
-        if let member = snapshot.member, let partnerExpense = records.first(where: { $0.payer == member.other }) {
-            return partnerExpense
-        }
-        return records.first
+        return Array(records.prefix(3))
     }
 
+    /// The settlement is its own rounded card, separate from the record button and the lists below.
     private func settlementHeader(month: Month, currentMonth: Month, snapshot: LedgerSnapshot) -> some View {
+        Section {
+            settlementCard(month: month, currentMonth: currentMonth, snapshot: snapshot)
+        }
+    }
+
+    private func settlementCard(month: Month, currentMonth: Month, snapshot: LedgerSnapshot) -> some View {
         let layout = VStackLayout(alignment: .leading, spacing: 8)
         return layout {
             NavigationLink {
@@ -367,9 +378,38 @@ private struct HomeBudgetSummary: View {
     }
 }
 
+private struct RecentExpenseRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let expense: Expense
+    let snapshot: LedgerSnapshot
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: expense.category.systemImage)
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 24)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(expense.label ?? snapshot.title(for: expense.category))
+                    Text("\(snapshot.title(for: expense.category)) · \(expense.date.formatted(japaneseDate.month().day())) · \(expense.payerCaption(names: snapshot.names))")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
+            Text(expense.amount.yen).font(.headline).monospacedDigit()
+        }
+        .frame(minHeight: 44)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 private struct HomeSpending: View {
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var expanded = true
     let month: Month
     let snapshot: LedgerSnapshot
     private let chartPalette: [Color] = [
@@ -384,20 +424,18 @@ private struct HomeSpending: View {
     ]
 
     var body: some View {
-        if let total = try? Ledger.spendingTotal(for: snapshot.expenses, in: month),
-           let totals = try? Ledger.totals(for: snapshot.expenses, in: month) {
-            let categories = totals.keys.sorted {
-                let left = totals[$0, default: 0]
-                let right = totals[$1, default: 0]
-                return left == right ? $0.rawValue < $1.rawValue : left > right
-            }
-            if categories.isEmpty {
-                YenRow(title: "支出合計", value: total.yen)
-            } else {
+        Section {
+            if let total = try? Ledger.spendingTotal(for: snapshot.expenses, in: month),
+               let totals = try? Ledger.totals(for: snapshot.expenses, in: month) {
+                let categories = totals.keys.sorted {
+                    let left = totals[$0, default: 0]
+                    let right = totals[$1, default: 0]
+                    return left == right ? $0.rawValue < $1.rawValue : left > right
+                }
                 breakdown(categories: categories, totals: totals, total: total)
+            } else {
+                Text("合計を表示できません").foregroundStyle(.secondary)
             }
-        } else {
-            Text("合計を表示できません").foregroundStyle(.secondary)
         }
     }
 
@@ -409,7 +447,8 @@ private struct HomeSpending: View {
     private func breakdown(categories: [Category], totals: [Category: Int], total: Int) -> some View {
         let positive = categories.filter { totals[$0, default: 0] > 0 }
         let showChart = !typeSize.isAccessibilitySize && !positive.isEmpty && totals.values.allSatisfy { $0 >= 0 }
-        return DisclosureGroup(isExpanded: $expanded) {
+        // The total appears once: in the donut centre, or as one row where no donut is drawn.
+        return Group {
             if showChart {
                 ZStack {
                     Chart(positive, id: \.self) { category in
@@ -425,9 +464,11 @@ private struct HomeSpending: View {
                         .lineLimit(2)
                         .minimumScaleFactor(0.6)
                         .frame(maxWidth: 122)
-                        .accessibilityHidden(true)
                 }
                 .frame(height: 184)
+            } else {
+                YenRow(title: "支出合計", value: total.yen)
+                    .frame(minHeight: 44)
             }
             ForEach(categories, id: \.self) { category in
                 HStack(spacing: 10) {
@@ -440,10 +481,6 @@ private struct HomeSpending: View {
                     YenRow(title: snapshot.title(for: category), value: totals[category, default: 0].yen)
                 }
             }
-        } label: {
-            YenRow(title: "支出合計", value: total.yen)
-                .frame(minHeight: 44)
-                .accessibilityHint("費目別の内訳を表示します")
         }
     }
 }
@@ -453,13 +490,15 @@ struct FirstExpensePrompt: View {
     let record: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("この家計簿にはまだ支出の記録がありません。")
-            RecordExpenseButton(canRecord: canRecord, record: record)
-                .accessibilityIdentifier("home-entry")
+        Section {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("この家計簿にはまだ支出の記録がありません。")
+                RecordExpenseButton(canRecord: canRecord, record: record)
+                    .accessibilityIdentifier("home-entry")
+            }
+            .padding(.vertical, 8)
+            .listRowBackground(Color.clear)
         }
-        .padding(.vertical, 8)
-        .listRowBackground(Color.clear)
     }
 }
 

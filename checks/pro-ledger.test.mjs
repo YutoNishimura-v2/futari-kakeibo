@@ -399,8 +399,9 @@ test('home leads with the selected Japan month settlement in its largest font', 
   assert.match(home, /HomeSpending\(month: month, snapshot: snapshot\)/);
   assert.match(home, /let totals = try\? Ledger\.totals\(for: snapshot\.expenses, in: month\)[\s\S]*?SectorMark\(angle: \.value\("支出", totals\[category, default: 0\]\)/);
   assert.match(home, /Ledger\.spendingTotal\(for: snapshot\.expenses, in: month\)[\s\S]*?value: total\.yen/);
-  assert.match(home, /let expense = recentExpense\(in: month, snapshot: snapshot\)[\s\S]*?Text\(expense\.label \?\? snapshot\.title\(for: expense\.category\)\)/);
-  assert.match(home, /func recentExpense[\s\S]*?month\.dates\.contains\(\$0\.date\)[\s\S]*?return partnerExpense\s*\}\s*return records\.first/);
+  assert.match(home, /let recent = recentExpenses\(in: month, snapshot: snapshot\)[\s\S]*?RecentExpenseRow\(expense: expense, snapshot: snapshot\)/);
+  assert.match(home, /struct RecentExpenseRow: View[\s\S]*?Text\(expense\.label \?\? snapshot\.title\(for: expense\.category\)\)/);
+  assert.match(home, /func recentExpenses[\s\S]*?month\.dates\.contains\(\$0\.date\)[\s\S]*?prefix\(3\)/);
   assert.match(cloudMethod('write'), /try context\.save\(\)[\s\S]*?refresh\(\)/);
 });
 
@@ -651,7 +652,7 @@ test('settling one book leaves another book’s opposing balance open', () => {
 
 test('a writable guest sees how their first payment is shared even in a populated ledger', () => {
   const app = source('FutariKakeibo/FutariKakeiboApp.swift');
-  assert.match(app, /if let snapshot = ledger\.snapshot, !snapshot\.expenses\.isEmpty, snapshot\.book\.isGuest,\s*let member = snapshot\.member, ledger\.canStartRecording,\s*!snapshot\.expenses\.contains\(where: \{ \$0\.payer == member \}\) \{\s*Text\("自分の支払いを記録すると、ふたりの家計簿に反映されます"\)/);
+  assert.match(app, /\} footer: \{\s*if !snapshot\.expenses\.isEmpty, snapshot\.book\.isGuest,\s*let member = snapshot\.member, ledger\.canStartRecording,\s*!snapshot\.expenses\.contains\(where: \{ \$0\.payer == member \}\) \{\s*Text\("自分の支払いを記録すると、ふたりの家計簿に反映されます"\)/);
 });
 
 test('free settings offer an opt-in local recording reminder with selectable time and can cancel it', () => {
@@ -665,16 +666,17 @@ test('free settings offer an opt-in local recording reminder with selectable tim
   assert.match(settings, /catch \{\s*reminderFailure = true/);
 });
 
-test('home links the other member’s latest dated payment or refund to its synced expense', () => {
+test('home lists the three latest dated payments or refunds of the month, each linked to its synced expense', () => {
   const app = source('FutariKakeibo/FutariKakeiboApp.swift');
-  assert.match(app, /let expense = recentExpense\(in: month, snapshot: snapshot\)[\s\S]*?ExpenseDetail\(ledger: ledger, book: snapshot\.book, expenseID: expense\.id\)[\s\S]*?expense\.payerCaption\(names: snapshot\.names\)/);
-  assert.match(app, /let records = snapshot\.expenses\.filter \{ month\.dates\.contains\(\$0\.date\) \}[\s\S]*?records\.first\(where: \{ \$0\.payer == member\.other \}\)/);
+  assert.match(app, /let recent = recentExpenses\(in: month, snapshot: snapshot\)[\s\S]*?ExpenseDetail\(ledger: ledger, book: snapshot\.book, expenseID: expense\.id\)[\s\S]*?RecentExpenseRow\(expense: expense, snapshot: snapshot\)[\s\S]*?\.accessibilityIdentifier\("home-recent-\\\(index\)"\)/);
+  assert.match(app, /private struct RecentExpenseRow: View[\s\S]*?expense\.payerCaption\(names: snapshot\.names\)/);
+  assert.match(app, /let records = snapshot\.expenses\.filter \{ month\.dates\.contains\(\$0\.date\) \}\s*return Array\(records\.prefix\(3\)\)/);
   assert.match(cloudMethod('expenses'), /\.sorted \{ \$0\.date > \$1\.date \}/);
 });
 
 test('home links to the previous month while its recorded expenses are unsettled', () => {
   const app = source('FutariKakeibo/FutariKakeiboApp.swift');
-  assert.match(app, /let previous = month\.advanced\(by: -1\)\s*if month == currentMonth, snapshot\.settlementDates\[previous\] == nil,\s*snapshot\.expenses\.contains\(where: \{ previous\.dates\.contains\(\$0\.date\) \}\) \{\s*NavigationLink \{\s*MonthDetail\(month: previous, ledger: ledger, book: snapshot\.book\)/);
+  assert.match(app, /let previous = month\.advanced\(by: -1\)\s*if month == currentMonth, snapshot\.settlementDates\[previous\] == nil,\s*snapshot\.expenses\.contains\(where: \{ previous\.dates\.contains\(\$0\.date\) \}\) \{\s*Section \{\s*NavigationLink \{\s*MonthDetail\(month: previous, ledger: ledger, book: snapshot\.book\)/);
 });
 
 test('zero-balance month can be closed with guidance that no transfer is needed', () => {
@@ -709,6 +711,43 @@ test('home spending shows matched color swatches without hiding the legend and m
   assert.match(detail, /Text\(remaining < 0 \? "超過 \\\(\(-remaining\)\.yen\)" : "残り \\\(remaining\.yen\)"\)\s*\.font\(\.footnote\)\s*\.foregroundStyle\(budgetTone\(overspend: remaining < 0, colorScheme: colorScheme\)\)/);
   assert.match(app, /let budgetTitle = month == currentMonth \? "今月の予算" : "この月の予算"/);
   assert.match(app, /YenRow\(\s*title: budgetTitle,[\s\S]*?\.foregroundStyle\(budgetTone\(overspend: progress\.overspend > 0, colorScheme: colorScheme\)\)/);
+});
+
+test('home shows one spending total, not a separate 支出合計 row plus the donut centre', () => {
+  const app = source('FutariKakeibo/FutariKakeiboApp.swift');
+  const spending = app.slice(app.indexOf('private struct HomeSpending: View'), app.indexOf('struct FirstExpensePrompt: View'));
+  assert.doesNotMatch(spending, /DisclosureGroup|label: \{/);
+  assert.equal((spending.match(/YenRow\(title: "支出合計"/g) ?? []).length, 1);
+  assert.equal((spending.match(/Text\("支出合計/g) ?? []).length, 1);
+  assert.match(spending, /if showChart \{[\s\S]*?Text\("支出合計\\n\\\(total\.yen\)"\)[\s\S]*?\} else \{\s*YenRow\(title: "支出合計", value: total\.yen\)/);
+  assert.doesNotMatch(spending, /Text\("支出合計\\n\\\(total\.yen\)"\)[\s\S]*?\.accessibilityHidden\(true\)\s*\}\s*\.frame\(height: 184\)/);
+});
+
+test('home cards are separate rounded sections with no stray separators around the record button', () => {
+  const app = source('FutariKakeibo/FutariKakeiboApp.swift');
+  const home = app.slice(app.indexOf('private struct Home: View'), app.indexOf('struct FirstExpensePrompt: View'));
+  assert.match(home, /\}\s*\.listStyle\(\.insetGrouped\)\s*\.listSectionSpacing\(\.compact\)/);
+  assert.match(home, /private func settlementHeader[^\n]*\{\s*Section \{\s*settlementCard\(/);
+  assert.match(home, /Section \{\s*RecordExpenseButton\([^\n]+\)\s*\.accessibilityIdentifier\("home-entry"\)\s*\.listRowInsets\(EdgeInsets\(\)\)\s*\.listRowSeparator\(\.hidden\)\s*\} footer: \{/);
+  assert.match(home, /Section \{\s*ForEach\(Array\(recent\.enumerated\(\)\)[\s\S]*?今月の明細をすべて見る[\s\S]*?\} header: \{\s*Text\("最近の支出"\)/);
+  assert.match(home, /if let snapshot = ledger\.snapshot, ledger\.plan\.allowsProFeatures \{[\s\S]*?Section \{\s*if !limits\.isEmpty,/);
+  assert.match(home, /Section \{ ProLock\("費目別予算", ledger: ledger\) \}/);
+  assert.match(app, /struct HomeSpending: View[\s\S]*?var body: some View \{\s*Section \{/);
+  assert.match(app, /struct FirstExpensePrompt: View[\s\S]*?var body: some View \{\s*Section \{/);
+});
+
+test('screenshot UI test asserts three recent expense rows are fully visible in the first viewport', () => {
+  const suite = source('../Tests/FutariScreenshotTests/ScreenshotTests.swift');
+  const check = /private func assertRecentExpensesVisible\([^\n]+\{([\s\S]*?)\n    \}/.exec(suite)?.[1] ?? '';
+  assert.match(check, /for index in 0\.\.<3 \{/);
+  assert.match(check, /element\("home-recent-\\\(index\)", in: app\)/);
+  assert.match(check, /waitForExistence\(timeout: 5\)/);
+  assert.match(check, /isHittable/);
+  assert.match(check, /app\.windows\.firstMatch\.frame\.contains\(row\.frame\)/);
+  assert.match(suite, /XCTAssertTrue\(entry\.waitForExistence\(timeout: 12\)\)\s+assertRecentExpensesVisible\(in: app\)\s+capture\("home", style, in: app\)/);
+  for (const [appearance, name] of [['light', 'Light'], ['dark', 'Dark']]) {
+    assert.match(suite, new RegExp('func test' + name + '\\(\\) throws \\{\\s+try captureBook\\(style: "' + appearance + '"'));
+  }
 });
 
 test('late deleted receipt rows and orphaned recurring rows are hidden and purged while keeping deletion markers', () => {

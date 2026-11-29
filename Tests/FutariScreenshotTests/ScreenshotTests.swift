@@ -20,6 +20,7 @@ final class ScreenshotTests: XCTestCase {
         let homeMonth = element("home-month", in: app)
         let entry = element("home-entry", in: app)
         XCTAssertTrue(entry.waitForExistence(timeout: 12))
+        assertRecentExpensesVisible(in: app)
         capture("home", style, in: app)
 
         entry.tap()
@@ -63,6 +64,17 @@ final class ScreenshotTests: XCTestCase {
             XCTAssertTrue(updatedMonth.waitForExistence(timeout: 5))
         }
         app.terminate()
+    }
+
+    /// The three demo expenses must be tappable inside the window without scrolling.
+    @MainActor
+    private func assertRecentExpensesVisible(in app: XCUIApplication) {
+        for index in 0..<3 {
+            let row = element("home-recent-\(index)", in: app)
+            XCTAssertTrue(row.waitForExistence(timeout: 5), "Missing recent expense row \(index)")
+            XCTAssertTrue(row.isHittable, "Recent expense row \(index) is not hittable")
+            XCTAssertTrue(app.windows.firstMatch.frame.contains(row.frame), "Recent expense row \(index) is cut off")
+        }
     }
 
     @MainActor
