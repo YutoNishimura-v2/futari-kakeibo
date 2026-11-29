@@ -3,3 +3,5 @@
 /DerivedData/
 *.xcuserstate
 /tmp/
+# Third-party store screenshots appear in these comparison images: keep them local, never publish.
+/docs/critique/compare/
