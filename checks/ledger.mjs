@@ -82,6 +82,34 @@ export function settlement(expenses, { start, end }, settledMonths = new Set()) 
   };
 }
 
+// Mirror of Ledger.positions: paid and burden per member; balance = paid - burden is positive for the receiver.
+export function positions(expenses, { start, end }) {
+  const result = { first: { paid: 0, burden: 0 }, second: { paid: 0, burden: 0 } };
+  for (const expense of expenses) {
+    if (expense.date < start || expense.date >= end) continue;
+    result[expense.payer].paid = sum(result[expense.payer].paid, expense.amount);
+    result.first.burden = sum(result.first.burden, expense.firstShare);
+    result.second.burden = sum(result.second.burden, expense.amount - expense.firstShare);
+  }
+  for (const member of members) result[member].balance = result[member].paid - result[member].burden;
+  return result;
+}
+
+// Mirror of Ledger.splitSummary.
+export function splitSummary(expenses, { start, end }) {
+  let summary = 'empty';
+  for (const expense of expenses) {
+    if (expense.date < start || expense.date >= end) continue;
+    const { split } = expense;
+    let rule;
+    if (split.kind === 'fixed') rule = 'mixed';
+    else rule = split.kind === 'equal' || split.first === 50 ? 'equal' : `ratio ${split.first}:${split.second}`;
+    if (summary === 'empty') summary = rule;
+    else if (summary !== rule) return 'mixed';
+  }
+  return summary;
+}
+
 export function monthlyTotals(expenses, month) {
   const start = monthStart(month);
   const followingMonth = new Date(start);

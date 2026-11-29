@@ -139,6 +139,22 @@ public struct Settlement: Equatable {
     public let amount: Int
 }
 
+public struct MemberPosition: Equatable {
+    public let paid: Int
+    public let burden: Int
+    public var balance: Int { paid - burden }
+
+    public init(paid: Int, burden: Int) {
+        self.paid = paid
+        self.burden = burden
+    }
+}
+
+public enum SplitSummary: Equatable {
+    case empty, equal, mixed
+    case ratio(first: Int, second: Int)
+}
+
 public struct BudgetProgress {
     public let limit: Int
     public let spent: Int
@@ -188,6 +204,36 @@ public enum Ledger {
         guard net != 0 else { return nil }
         let from: Member = net > 0 ? .first : .second
         return Settlement(from: from, to: from.other, amount: abs(net))
+    }
+
+    /// What each member paid and owes for the month, ignoring settled markers so a settled month still shows its figures.
+    /// `balance` is paid minus burden, so the member with a positive balance receives the settlement.
+    public static func positions(for expenses: [Expense], in dates: Range<Date>) throws -> [Member: MemberPosition] {
+        var paid = [Member.first: 0, .second: 0]
+        var burden = [Member.first: 0, .second: 0]
+        for expense in expenses where dates.contains(expense.date) {
+            paid[expense.payer] = try sum(paid[expense.payer, default: 0], expense.amount)
+            burden[.first] = try sum(burden[.first, default: 0], expense.firstShare)
+            burden[.second] = try sum(burden[.second, default: 0], expense.amount - expense.firstShare)
+        }
+        return Dictionary(uniqueKeysWithValues: Member.allCases.map {
+            ($0, MemberPosition(paid: paid[$0, default: 0], burden: burden[$0, default: 0]))
+        })
+    }
+
+    /// The one split rule shared by every expense of the period, or `.mixed` when they differ.
+    public static func splitSummary(for expenses: [Expense], in dates: Range<Date>) -> SplitSummary {
+        var summary = SplitSummary.empty
+        for expense in expenses where dates.contains(expense.date) {
+            let rule: SplitSummary
+            switch expense.split {
+            case .equal: rule = .equal
+            case let .ratio(first, second): rule = first == 50 ? .equal : .ratio(first: first, second: second)
+            case .fixed: rule = .mixed
+            }
+            if summary == .empty { summary = rule } else if summary != rule { return .mixed }
+        }
+        return summary
     }
 
     public static func spendingTotal(for expenses: [Expense], in month: Month) throws -> Int {

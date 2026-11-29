@@ -719,6 +719,52 @@ private struct MonthDetail: View {
     }
 }
 
+/// Each member's paid amount, share and difference, so the settlement amount can be checked by hand.
+private struct SettlementBreakdown: View {
+    let positions: [Member: MemberPosition]
+    let names: Names
+    let split: SplitSummary
+
+    var body: some View {
+        ForEach(Member.allCases, id: \.self) { member in
+            let position = positions[member, default: MemberPosition(paid: 0, burden: 0)]
+            Section {
+                line("支払済み", position.paid.yen, owner: names[member], id: "settlement-paid-\(member.rawValue)")
+                line("負担額", position.burden.yen, owner: names[member], id: "settlement-burden-\(member.rawValue)")
+                line("差引", balance(position.balance), owner: names[member], id: "settlement-balance-\(member.rawValue)")
+            } header: {
+                Text(names[member])
+            }
+        }
+        Section {
+            line("分け方", splitText, id: "settlement-split")
+        }
+    }
+
+    /// Every row is one element whose label reads "<owner> <title> <value>" at any text size.
+    private func line(_ title: String, _ value: String, owner: String? = nil, id: String) -> some View {
+        YenRow(title: title, value: value)
+            .frame(minHeight: 44)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel([owner, title, value].compactMap { $0 }.joined(separator: " "))
+            .accessibilityIdentifier(id)
+    }
+
+    private func balance(_ value: Int) -> String {
+        if value > 0 { return "\(value.yen) 受け取る" }
+        if value < 0 { return "\((-value).yen) 支払う" }
+        return "差引なし"
+    }
+
+    private var splitText: String {
+        switch split {
+        case .empty, .equal: return "折半"
+        case let .ratio(first, second): return "\(names[.first]) \(first)％・\(names[.second]) \(second)％"
+        case .mixed: return "支出ごとに異なる"
+        }
+    }
+}
+
 @MainActor
 private struct SettlementReview: View {
     @Environment(\.dismiss) private var dismiss
@@ -745,19 +791,29 @@ private struct SettlementReview: View {
                     } header: {
                         Text(month.start.formatted(japaneseDate.year().month()))
                     }
+                    if let positions = try? Ledger.positions(for: snapshot.expenses, in: month.dates),
+                       positions.values.contains(where: { $0.paid != 0 || $0.burden != 0 }) {
+                        SettlementBreakdown(
+                            positions: positions, names: snapshot.names,
+                            split: Ledger.splitSummary(for: snapshot.expenses, in: month.dates)
+                        )
+                    }
                     Section {
                         Button(action) { confirming = true }
                             .frame(minHeight: 44)
                             .disabled(snapshot.member == nil || ledger.shareBusy)
                     } footer: {
-                        switch result {
-                        case .settled:
-                            Text("解除すると、この月に支出を追記できます。")
-                        case .open(nil):
-                            Text("送金は不要です。精算済みにすると、この月の記録が締まります。")
-                        case .open(.some(_)):
-                            Text("支払いを確認してから記録してください。この操作で送金は行われません。")
+                        Group {
+                            switch result {
+                            case .settled:
+                                Text("解除すると、この月に支出を追記できます。")
+                            case .open(nil):
+                                Text("送金は不要です。精算済みにすると、この月の記録が締まります。")
+                            case .open(.some(_)):
+                                Text("支払いを確認してから記録してください。この操作で送金は行われません。")
+                            }
                         }
+                        .accessibilityIdentifier("settlement-footer")
                     }
                     .confirmationDialog(action, isPresented: $confirming, titleVisibility: .visible) {
                         Button(action) {

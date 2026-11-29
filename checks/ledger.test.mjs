@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { createExpense, firstShare, localDay, monthStart, monthlyTotals, settlement } from './ledger.mjs';
+import { createExpense, firstShare, localDay, monthStart, monthlyTotals, positions, settlement, splitSummary } from './ledger.mjs';
 
 const equal = { kind: 'equal' };
 const ratio = { kind: 'ratio', first: 60, second: 40 };
@@ -164,4 +164,87 @@ test('optional entry labels are trimmed and limited to 30 characters', () => {
   assert.equal(expense({ label: ' お米 ' }).label, 'お米');
   assert.equal(expense({ label: ' ' }).label, null);
   assert.throws(() => expense({ label: '米'.repeat(31) }), /label too long/);
+});
+
+const day = (n) => Date.UTC(2026, 5, n);
+const june = { start: Date.UTC(2026, 5, 1), end: Date.UTC(2026, 6, 1) };
+const demo = [
+  expense({ amount: 8_420, date: day(17), payer: 'first' }),
+  expense({ amount: 4_600, date: day(14), payer: 'second' }),
+  expense({ amount: 2_400, date: day(9), payer: 'first' }),
+];
+
+test('the settlement screen figures: paid and burden per member, half the paid difference is the amount', () => {
+  const result = positions(demo, june);
+  assert.deepEqual(result.first, { paid: 10_820, burden: 7_710, balance: 3_110 });
+  assert.deepEqual(result.second, { paid: 4_600, burden: 7_710, balance: -3_110 });
+  assert.equal((result.first.paid - result.second.paid) / 2, settlement(demo, june).amount);
+  assert.equal(result.first.balance, -result.second.balance);
+});
+
+test('balances equal the settlement for refunds, ratios and fixed amounts too, and months are separate', () => {
+  const entries = [
+    expense({ amount: 101, payer: 'first', split: ratio }),
+    expense({ amount: -99, payer: 'second', split: { kind: 'fixed', firstYen: 30 } }),
+    expense({ amount: 500, date: february.start }),
+  ];
+  const result = positions(entries, january);
+  const payment = settlement(entries, january);
+  assert.equal(result.first.balance, payment.from === 'second' ? payment.amount : -payment.amount);
+  assert.equal(result.first.balance + result.second.balance, 0);
+  assert.deepEqual(positions([], january), {
+    first: { paid: 0, burden: 0, balance: 0 }, second: { paid: 0, burden: 0, balance: 0 },
+  });
+});
+
+test('the split summary names one shared rule or reports mixed rules', () => {
+  assert.equal(splitSummary([], june), 'empty');
+  assert.equal(splitSummary(demo, june), 'equal');
+  assert.equal(splitSummary([...demo, expense({ date: day(3), split: ratio })], june), 'mixed');
+  assert.equal(splitSummary([expense({ split: ratio }), expense({ split: ratio })], january), 'ratio 60:40');
+  assert.equal(splitSummary([expense({ split: { kind: 'fixed', firstYen: 10 } })], january), 'mixed');
+});
+
+test('Swift shows both members paid, burden and balance on the settlement sheet and the screenshot run asserts them', () => {
+  const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+  const ledger = read('Sources/FutariDomain/Ledger.swift');
+  const app = read('Sources/FutariKakeibo/FutariKakeiboApp.swift');
+  const shots = read('Tests/FutariScreenshotTests/ScreenshotTests.swift');
+  assert.match(ledger, /var balance: Int \{ paid - burden \}/);
+  assert.match(ledger, /burden\[\.second\] = try sum\(burden\[\.second, default: 0\], expense\.amount - expense\.firstShare\)/);
+  const review = /private struct SettlementReview[\s\S]*?\n\}\n/.exec(app)?.[0] ?? '';
+  assert.match(review, /Ledger\.positions\(for: snapshot\.expenses, in: month\.dates\)[\s\S]*?SettlementBreakdown\(/);
+  const breakdown = /private struct SettlementBreakdown[\s\S]*?\n\}\n/.exec(app)?.[0] ?? '';
+  for (const title of ['支払済み', '負担額', '差引', '分け方']) assert.ok(breakdown.includes(`"${title}"`), title);
+  assert.match(breakdown, /ForEach\(Member\.allCases/);
+  assert.match(shots, /"settlement-paid-first": "はる 支払済み 10,820円"/);
+  assert.match(shots, /"settlement-paid-second": "あおい 支払済み 4,600円"/);
+  assert.match(shots, /"settlement-balance-first": "はる 差引 3,110円 受け取る"/);
+  assert.match(shots, /assertSettlementBreakdown\(in: app\)\s+capture\("settlement", style, in: app\)/);
+  assert.match(shots, /window\.height \/ 2, "More than half of the settlement sheet is blank"/);
+});
+
+test('every settlement row the screenshot run reads by exact label has one explicit element that builds that label', () => {
+  const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+  const app = read('Sources/FutariKakeibo/FutariKakeiboApp.swift');
+  const shots = read('Tests/FutariScreenshotTests/ScreenshotTests.swift');
+  const breakdown = /private struct SettlementBreakdown[\s\S]*?\n\}\n/.exec(app)?.[0] ?? '';
+  // The one helper every row goes through: an element of its own whose label is "<owner> <title> <value>".
+  assert.match(
+    breakdown,
+    /\.accessibilityElement\(children: \.ignore\)\s+\.accessibilityLabel\(\[owner, title, value\]\.compactMap \{ \$0 \}\.joined\(separator: " "\)\)\s+\.accessibilityIdentifier\(id\)/,
+  );
+  assert.equal([...breakdown.matchAll(/\.accessibilityIdentifier\(/g)].length, 1, 'rows must not set their own identifier');
+  const calls = [...breakdown.matchAll(/\bline\("([^"]+)",[^\n]*?(owner: [^\n]*?)?,?\s*id: "([^"]+)"\)/g)]
+    .map(([, title, owner, id]) => ({ title, hasOwner: Boolean(owner), id }));
+  const expected = [...shots.matchAll(/"(settlement-[a-z-]+)": "([^"]+)"/g)].map(([, id, label]) => ({ id, label }));
+  assert.equal(expected.length, 7);
+  for (const { id, label } of expected) {
+    const call = calls.find((item) => item.id === id || (item.id.includes('\\(member.rawValue)')
+      && id === item.id.replace('\\(member.rawValue)', id.endsWith('-first') ? 'first' : 'second')));
+    assert.ok(call, `${id} is not built by the shared row helper`);
+    const words = label.split(' ');
+    assert.equal(words[call.hasOwner ? 1 : 0], call.title, `${id}: label "${label}" must be built from title ${call.title}`);
+    assert.ok(words.length >= (call.hasOwner ? 3 : 2), `${id}: label needs a value`);
+  }
 });

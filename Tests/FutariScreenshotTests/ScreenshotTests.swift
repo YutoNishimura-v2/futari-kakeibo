@@ -42,6 +42,7 @@ final class ScreenshotTests: XCTestCase {
             format: "label == %@", "あおいさんがはるさんに3,110円支払えば精算完了です。"
         )).firstMatch
         XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        assertSettlementBreakdown(in: app)
         capture("settlement", style, in: app)
         app.buttons["閉じる"].tap()
 
@@ -75,6 +76,31 @@ final class ScreenshotTests: XCTestCase {
             XCTAssertTrue(row.isHittable, "Recent expense row \(index) is not hittable")
             XCTAssertTrue(app.windows.firstMatch.frame.contains(row.frame), "Recent expense row \(index) is cut off")
         }
+    }
+
+    /// Both members' paid amount, share and difference are shown (the summary sentence above already states the
+    /// settlement amount, which is half the paid difference), and the content fills more than half of the sheet.
+    @MainActor
+    private func assertSettlementBreakdown(in app: XCUIApplication) {
+        let expected = [
+            "settlement-paid-first": "はる 支払済み 10,820円",
+            "settlement-burden-first": "はる 負担額 7,710円",
+            "settlement-balance-first": "はる 差引 3,110円 受け取る",
+            "settlement-paid-second": "あおい 支払済み 4,600円",
+            "settlement-burden-second": "あおい 負担額 7,710円",
+            "settlement-balance-second": "あおい 差引 3,110円 支払う",
+            "settlement-split": "分け方 折半"
+        ]
+        for (id, label) in expected {
+            let row = element(id, in: app)
+            XCTAssertTrue(row.waitForExistence(timeout: 5), "Missing settlement row \(id)")
+            XCTAssertEqual(row.label, label, id)
+        }
+        // The last row always exists, so a footer that is not laid out cannot make the check pass by itself.
+        let window = app.windows.firstMatch.frame
+        let footer = element("settlement-footer", in: app)
+        let contentBottom = max(element("settlement-split", in: app).frame.maxY, footer.exists ? footer.frame.maxY : 0)
+        XCTAssertGreaterThan(contentBottom, window.height / 2, "More than half of the settlement sheet is blank")
     }
 
     @MainActor
