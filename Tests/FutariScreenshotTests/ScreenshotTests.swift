@@ -82,7 +82,7 @@ final class ScreenshotTests: XCTestCase {
     /// settlement amount, which is half the paid difference), and the content fills more than half of the sheet.
     @MainActor
     private func assertSettlementBreakdown(in app: XCUIApplication) {
-        let expected = [
+        let expected: KeyValuePairs<String, String> = [
             "settlement-paid-first": "はる 支払済み 10,820円",
             "settlement-burden-first": "はる 負担額 7,710円",
             "settlement-balance-first": "はる 差引 3,110円 受け取る",
@@ -93,6 +93,10 @@ final class ScreenshotTests: XCTestCase {
         ]
         for (id, label) in expected {
             let row = element(id, in: app)
+            for _ in 0..<3 {
+                if row.isHittable { break }
+                app.swipeUp()
+            }
             XCTAssertTrue(row.waitForExistence(timeout: 5), "Missing settlement row \(id)")
             XCTAssertEqual(row.label, label, id)
         }

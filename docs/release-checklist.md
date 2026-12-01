@@ -6,7 +6,7 @@ App Store 提出（課金テスト可能な状態を含む）までに残って�
 
 | 状態 | 区分 | 内容 | 見込み時期・根拠 |
 | --- | --- | --- | --- |
-| [ ] | 作業者 | **UI批評の残り修正（優先度3〜7）と `ci-shots` 確認**　[real-r1-detail.md](critique/real-r1-detail.md) の優先度3〜7（レシート撮影入口・保存ボタン位置・ホーム合計・補助文字コントラスト・詳細行文言）を直し、GitHub Actions で撮影を通す。 | 未確定（優先度2は実装済み。GitHub 反映後の `ci-shots` 実行と残り5項目の着手順による） |
+| [ ] | 作業者 | **UI批評の残り修正（優先度3〜7）と `ci-shots` 確認**　[real-r1-detail.md](critique/real-r1-detail.md) の優先度3〜7（レシート撮影入口・保存ボタン位置・ホーム合計・補助文字コントラスト・詳細行文言）を直し、GitHub Actions で撮影を通す。精算シートの `settlement-split` 欠落は `List` の画面外遅延読み込みに対してテストがスクロールしていなかったためで、表示順に各行をスクロールして検証するよう修正済み。 | 未確定（優先度2と `settlement-split` スクロール検証は実装済み。GitHub 反映後の `ci-shots` 実行と残り5項目の着手順による） |
 | [ ] | `[本人対応]` | **契約・税務・口座登録**　Apple Developer Program に加入し、App Store Connect で有料アプリ契約・税務・口座情報を登録する。[Apple Developer](https://developer.apple.com/account/) · [契約・税務・口座](https://appstoreconnect.apple.com/business) | 未確定（本人の申込・本人確認・Apple 承認待ち日数が未確定） |
 | [ ] | `[本人対応]` | **署名・App ID・CloudKit 設定**　本体とウィジェットの App ID、App Group、CloudKit コンテナを登録し、`project.yml` の本番識別子・署名チームを設定する。[識別子](https://developer.apple.com/account/resources/identifiers/list) | 未確定（Developer Program 加入完了後のため未確定） |
 | [ ] | `[本人対応]` | **CloudKit スキーマの本番デプロイ**　開発用署名ビルドでスキーマを初期化したあと、[CloudKit Console](https://icloud.developer.apple.com/dashboard/) で本番環境へ「Deploy Schema Changes」を実行する。 | 未確定（署名・テスト用 iCloud 環境の準備後のため未確定） |
