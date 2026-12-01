@@ -32,10 +32,13 @@ struct ProPaywall: View {
                         }
                     }
                     .padding(.vertical, 2)
-                    featureRow("家計簿を追加・費目ごとの予算と残額", systemImage: "chart.pie.fill")
-                    featureRow("毎月の支出を自動で記録・精算日の通知", systemImage: "repeat.circle.fill")
-                    featureRow("ふたりで共有できる買い物リスト・支出推移グラフ", systemImage: "cart.fill")
-                    featureRow("CSV書き出し・ウィジェット・費目やテーマ変更", systemImage: "square.and.arrow.up.fill")
+                    VStack(alignment: .leading, spacing: 6) {
+                        featureRow("家計簿を追加・費目ごとの予算と残額", systemImage: "chart.pie.fill")
+                        featureRow("毎月の支出を自動で記録・精算日の通知", systemImage: "repeat.circle.fill")
+                        featureRow("ふたりで共有できる買い物リスト・支出推移グラフ", systemImage: "cart.fill")
+                        featureRow("CSV書き出し・ウィジェット・費目やテーマ変更", systemImage: "square.and.arrow.up.fill")
+                    }
+                    .padding(.vertical, 2)
                 } header: {
                     Text("Proでできること")
                 }
@@ -52,6 +55,24 @@ struct ProPaywall: View {
                         Button("価格を再読み込み") { Task { await loadProducts() } }
                             .frame(minHeight: 44)
                     }
+                    if selection == .yearly && yearlyIntroEligible {
+                        Label("無料体験終了の24時間前までに解約すれば請求されません", systemImage: "checkmark.shield.fill")
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(.primary)
+                    }
+                    Button {
+                        Task { await buy() }
+                    } label: {
+                        Text(purchaseButtonTitle)
+                            .fontWeight(.semibold)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color(red: 0, green: 91.0 / 255, blue: 191.0 / 255))
+                    .accessibilityIdentifier("paywall-purchase")
+                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                    .listRowBackground(Color.clear)
+                    .disabled(busy || (!ScreenshotDemo.isEnabled && (products[selection] == nil || !ledger.canPurchasePro)))
                     // Keep the terms addressable separately from the savings text in the list.
                     if let yearlySavings {
                         Text("年額は月額12か月分より約\(yearlySavings)%お得")
@@ -68,23 +89,6 @@ struct ProPaywall: View {
                         .listRowSeparator(.hidden)
                 }
                 Section {
-                    if selection == .yearly && yearlyIntroEligible {
-                        Label("無料体験終了の24時間前までに解約すれば請求されません", systemImage: "checkmark.shield.fill")
-                            .font(.footnote.weight(.medium))
-                            .foregroundStyle(.primary)
-                    }
-                    Button {
-                        Task { await buy() }
-                    } label: {
-                        Text(purchaseButtonTitle)
-                            .fontWeight(.semibold)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Color(red: 0, green: 91.0 / 255, blue: 191.0 / 255))
-                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
-                    .listRowBackground(Color.clear)
-                    .disabled(busy || (!ScreenshotDemo.isEnabled && (products[selection] == nil || !ledger.canPurchasePro)))
                     Button("購入を復元") { Task { await restore() } }
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .foregroundStyle(Color.accentColor)
@@ -154,7 +158,7 @@ struct ProPaywall: View {
                 Text(price(for: option) ?? (loading ? "読み込み中" : "価格未取得"))
                     .font(.headline)
                     .monospacedDigit()
-                    .foregroundStyle(selection == option ? .primary : .secondary)
+                    .foregroundStyle(.primary)
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
